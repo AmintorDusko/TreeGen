@@ -1,0 +1,25 @@
+# Build directories
+/build/
+/cmake-build-*/
+/CMakeFiles/
+/CTestTestfile.cmake
+/Testing/
+
+# CMake cache
+CMakeCache.txt
+
+# Compilation artifacts
+*.o
+*.obj
+*.a
+*.so
+*.dll
+*.exe
+
+# Editors
+.vscode/
+.idea/
+
+# OS
+.DS_Store
+Thumbs.db
