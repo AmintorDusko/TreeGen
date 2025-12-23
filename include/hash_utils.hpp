@@ -24,17 +24,17 @@ namespace treegen::hash {
 // ------------------------------------------------------------
 
 // SplitMix64 constants (Steele et al.)
-static constexpr std::uint64_t SplitMix64OffsetBasis = 1469598103934665603ULL;
-static constexpr std::uint64_t SplitMix64Increment = 0x9e3779b97f4a7c15ULL;
-static constexpr std::uint64_t SplitMix64Mul1 = 0xbf58476d1ce4e5b9ULL;
-static constexpr std::uint64_t SplitMix64Mul2 = 0x94d049bb133111ebULL;
+static constexpr std::size_t SplitMix64OffsetBasis = 1469598103934665603ULL;
+static constexpr std::size_t SplitMix64Increment = 0x9e3779b97f4a7c15ULL;
+static constexpr std::size_t SplitMix64Mul1 = 0xbf58476d1ce4e5b9ULL;
+static constexpr std::size_t SplitMix64Mul2 = 0x94d049bb133111ebULL;
 
-static constexpr std::uint64_t SplitMix64Shift1 = 30;
-static constexpr std::uint64_t SplitMix64Shift2 = 27;
-static constexpr std::uint64_t SplitMix64Shift3 = 31;
+static constexpr std::size_t SplitMix64Shift1 = 30;
+static constexpr std::size_t SplitMix64Shift2 = 27;
+static constexpr std::size_t SplitMix64Shift3 = 31;
 
-static constexpr std::uint64_t CombineShiftL = 6;
-static constexpr std::uint64_t CombineShiftR = 2;
+static constexpr std::size_t CombineShiftL = 6;
+static constexpr std::size_t CombineShiftR = 2;
 
 /**
  * @brief Mix a 64-bit value (SplitMix64 finalizer).
@@ -42,7 +42,7 @@ static constexpr std::uint64_t CombineShiftR = 2;
  * @param hash Input value.
  * @return Mixed value with strong avalanche properties.
  */
-[[nodiscard]] inline std::uint64_t mix64(std::uint64_t hash) noexcept {
+[[nodiscard]] inline auto mix64(std::size_t hash) noexcept -> std::size_t {
     hash += SplitMix64Increment;
     hash = (hash ^ (hash >> SplitMix64Shift1)) * SplitMix64Mul1;
     hash = (hash ^ (hash >> SplitMix64Shift2)) * SplitMix64Mul2;
@@ -57,7 +57,7 @@ static constexpr std::uint64_t CombineShiftR = 2;
  * @param seed Hash accumulator to update.
  * @param value Value to combine.
  */
-inline void combine(std::uint64_t& seed, std::uint64_t value) noexcept {
+inline auto combine(std::size_t& seed, std::size_t value) noexcept -> void {
     // Mix value and fold into seed. The constant is the golden ratio for 64-bit.
     seed ^= mix64(value + SplitMix64Increment + (seed << CombineShiftL) + (seed >> CombineShiftR));
 }
@@ -74,7 +74,7 @@ template <std::ranges::range Container>
     requires std::default_initializable<
         std::hash<std::decay_t<std::ranges::range_value_t<Container>>>>
 struct ContainerHash {
-    std::size_t operator()(const Container& data) const noexcept {
+    [[nodiscard]] auto operator()(const Container& data) const noexcept -> std::size_t {
         std::size_t hash = SplitMix64OffsetBasis;
         using ElementT = std::decay_t<std::ranges::range_value_t<Container>>;
 
