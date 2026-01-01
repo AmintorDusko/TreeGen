@@ -1,7 +1,6 @@
 // main.cpp
 #include <atomic>
 #include <chrono>
-#include <cstdint>
 #include <cstdlib>
 #include <exception>
 #include <iostream>
@@ -16,6 +15,7 @@
 #include <vector>
 
 #include "parser.hpp"
+#include "tests.hpp" // unit tests
 #include "treegen.hpp"
 #include "treegen_callbacks.hpp"
 #include "writer.hpp"
@@ -30,125 +30,7 @@ using treegen::render_subtree_parens;
 
 using SteadyClock = std::chrono::steady_clock;
 
-/**
- * @brief Run a suite of unit tests.
- * @return true if all tests pass, false otherwise.
- */
-inline auto run_unit_tests() -> bool {
-    std::cout << "Checking against CallbackConcept...\n";
-    using treegen::CallbackConcept;
-    using TestCallback = bool (*)(std::span<const int>);
-    static_assert(CallbackConcept<TestCallback>);
-    auto callback = [](std::span<const int>) -> bool { return true; };
-    static_assert(CallbackConcept<decltype(callback)>);
-
-    static_assert(!CallbackConcept<int>);
-
-    {
-        auto count_trees = [](int total_nodes, int max_leaves, int threads) -> std::uint64_t {
-            TreeGenerator generator(total_nodes, max_leaves, threads);
-            std::atomic<std::uint64_t> tree_count{0};
-
-            generator.enumerate_parallel(
-                threads,
-                [&](std::span<const int>) -> bool {
-                    tree_count.fetch_add(1, std::memory_order_relaxed);
-                    return true;
-                },
-                CallbackPolicy::Concurrent);
-
-            return tree_count.load(std::memory_order_relaxed);
-        };
-
-        const std::vector<std::tuple<int, int, int, std::uint64_t>> expected_counts = {
-            {1, 1, 1, 1},  // N=1: single leaf (if M>=1) => 1
-            {2, 1, 1, 1},  // N=2: root->leaf, leaves=1 => 1 tree if M>=1
-            {3, 2, 2, 2},  // N=3, M=2: chain + 2-leaf tree => 2
-            {3, 4, 2, 2},  // [M > N] N=3, M=4: chain + 2-leaf tree => 2
-            {4, 3, 2, 4},  // provided example
-            {7, 2, 2, 10}, // provided example
-        };
-
-        std::cout << "Running tests (count)...\n";
-        for (const auto& [node_count, max_leaf_count, thread_count, expected] : expected_counts) {
-            const auto observed = count_trees(node_count, max_leaf_count, thread_count);
-            if (observed != expected) {
-                std::cerr << "Count test failed: N=" << node_count << " M=" << max_leaf_count
-                          << " threads=" << thread_count << " expected=" << expected
-                          << " got=" << observed << "\n";
-                return false;
-            }
-        }
-    }
-    {
-        struct UniqueStringCollector {
-            std::unordered_set<std::string> unique_strings;
-            std::mutex collector_mutex;
-
-            auto insert(std::string&& value) -> void {
-                std::lock_guard<std::mutex> lock_guard(collector_mutex);
-                unique_strings.insert(std::move(value));
-            }
-        };
-
-        // Callback to render each tree as a unique parentheses string.
-        auto render_parens_set = [&](int total_nodes, int max_leaves, int threads) {
-            TreeGenerator generator(total_nodes, max_leaves, threads);
-            UniqueStringCollector collector;
-
-            generator.enumerate_parallel(
-                threads,
-                [&](std::span<const int> root_identifiers) -> bool {
-                    std::string parentheses_text;
-                    parentheses_text.push_back('(');
-                    for (int root_identifier : root_identifiers) {
-                        render_subtree_parens(generator, root_identifier, parentheses_text);
-                    }
-                    parentheses_text.push_back(')');
-                    collector.insert(std::move(parentheses_text));
-                    return true;
-                },
-                CallbackPolicy::Concurrent);
-
-            return collector.unique_strings;
-        };
-
-        std::cout << "Running tests with provided examples (parens-set)...\n";
-        const std::vector<std::tuple<int, int, int, std::unordered_set<std::string>>>
-            expected_trees = {
-                {4, 3, 2, {"(((())))", "((()()))", "((())())", "(()()())"}}, // provided example
-                {7,
-                 2,
-                 2,
-                 {"((((((()))))))", "(((((()())))))", "((((()(())))))", "(((())((()))))",
-                  "((((())(()))))", "((()(((())))))", "((((())))(()))", "(((((()))))())",
-                  "(((()((())))))", "(((()))((())))"}}, // provided example
-                {3, 4, 2, {"((()))", "(()())"}},        // M > N
-                {1, 1, 1, {"()"}},                      // N=1: one node, one leaf
-                {2, 1, 1, {"(())"}},                    // N=2: two nodes, one leaf
-                {10, 1, 2, {"(((((((((())))))))))"}},   // N=10, M=1
-            };
-
-        for (const auto& [node_count, max_leaf_count, thread_count, expected] : expected_trees) {
-            const auto observed = render_parens_set(node_count, max_leaf_count, thread_count);
-            if (observed != expected) {
-                std::cerr << "Parens-set test failed: N=" << node_count << " M=" << max_leaf_count
-                          << " threads=" << thread_count << "\n";
-                std::cerr << "Expected:\n";
-                for (const auto& str : expected) {
-                    std::cerr << str << '\n';
-                }
-                std::cerr << "Got:\n";
-                for (const auto& str : observed) {
-                    std::cerr << str << '\n';
-                }
-                return false;
-            }
-        }
-    }
-    std::cout << "All tests passed.\n";
-    return true;
-}
+using treegen_tests::run_unit_tests;
 
 /**
  * @brief Run a suite of benchmarks with different configurations.
@@ -160,9 +42,9 @@ inline auto run_unit_tests() -> bool {
  *
  */
 inline auto run_benchmarks(TreeGenerator& generator, CallbackPolicy policy,
-                           PrinterMode printer_mode, int thread_count) -> void {
+                           PrinterMode printer_mode, std::size_t thread_count) -> void {
     using namespace treegen::callbacks;
-    std::atomic<std::uint64_t> emitted_trees{0};
+    std::atomic<std::size_t> emitted_trees{0};
     ComputeCallback compute_callback{emitted_trees};
     PrintCallback print_callback{generator, printer_mode};
     FormatCallback format_callback{generator, printer_mode};
@@ -203,7 +85,7 @@ inline auto run_benchmarks(TreeGenerator& generator, CallbackPolicy policy,
  * @param thread_count Number of threads to use for enumeration.
  *
  */
-inline auto run_example_suite(TreeGenerator& generator, int thread_count) -> void {
+inline auto run_example_suite(TreeGenerator& generator, std::size_t thread_count) -> void {
     std::cout << "\nExamples formed by varying printer and policy:\n";
 
     const std::vector<CallbackPolicy> policies = {CallbackPolicy::Serialized,
@@ -239,7 +121,7 @@ int main(int argc, char** argv) {
             return 0;
         }
 
-        args parsed_args = parse_arguments(argc, argv);
+        args_data parsed_args = parse_arguments(argc, argv);
 
         // Build generator (catalog build happens in constructor).
         const auto build_start_time = SteadyClock::now();
@@ -289,12 +171,12 @@ int main(int argc, char** argv) {
         std::mutex set_mutex;
         std::unordered_set<std::string> encodings;
 
-        std::uint64_t produced = 0;
-        auto user_defined_callback = [&](std::span<const int> root_identifiers) -> bool {
+        std::size_t produced = 0U;
+        auto user_defined_callback = [&](std::span<const std::size_t> root_identifiers) -> bool {
             std::string parentheses_text;
 
             parentheses_text.push_back('(');
-            for (int root_identifier : root_identifiers) {
+            for (std::size_t root_identifier : root_identifiers) {
                 render_subtree_parens(generator, root_identifier, parentheses_text);
             }
             parentheses_text.push_back(')');

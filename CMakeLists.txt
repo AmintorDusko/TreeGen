@@ -6,20 +6,31 @@ project(treegen
     LANGUAGES CXX
 )
 
-# ----------------------------
-# Global configuration
-# ----------------------------
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
-option(TREEGEN_ENABLE_NATIVE "Enable -march=native (non-portable binary)" ON)
-option(TREEGEN_ENABLE_LTO "Enable link-time optimization (if supported)" ON)
-option(TREEGEN_ENABLE_SANITIZERS "Enable ASan/UBSan for debug builds (Clang/GCC)" OFF)
-option(TREEGEN_WARNINGS_AS_ERRORS "Treat warnings as errors" OFF)
+# Default build type for single-config generators
+if (NOT CMAKE_CONFIGURATION_TYPES AND NOT CMAKE_BUILD_TYPE)
+    set(CMAKE_BUILD_TYPE "Release" CACHE STRING "Build type" FORCE)
+    message(STATUS "CMAKE_BUILD_TYPE not set; defaulting to Release")
+endif()
 
-# ----------------------------
-# Library (header-only)
-# ----------------------------
+# ------------------------------------------------------------
+# Options
+# ------------------------------------------------------------
+option(TREEGEN_WARNINGS_AS_ERRORS "Treat warnings as errors (developer option)" OFF)
+option(TREEGEN_ENABLE_LTO         "Enable IPO/LTO for non-Debug builds when supported" ON)
+option(TREEGEN_ENABLE_NATIVE      "Enable -march=native (non-portable, non-Debug only)" ON)
+option(TREEGEN_ENABLE_SANITIZERS  "Enable ASan/UBSan in Debug (Clang/GCC only)" ON)
+
+# ------------------------------------------------------------
+# Dependencies
+# ------------------------------------------------------------
+find_package(Threads REQUIRED)
+
+# ------------------------------------------------------------
+# Header-only interface target
+# ------------------------------------------------------------
 add_library(treegen_headers INTERFACE)
 target_include_directories(treegen_headers INTERFACE
     $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
@@ -27,66 +38,76 @@ target_include_directories(treegen_headers INTERFACE
 )
 target_compile_features(treegen_headers INTERFACE cxx_std_20)
 
-# ----------------------------
+# ------------------------------------------------------------
+# Executable
+# ------------------------------------------------------------
+add_executable(treegen src/main.cpp)
+target_link_libraries(treegen PRIVATE treegen_headers Threads::Threads)
+
+# ------------------------------------------------------------
 # Warnings
-# ----------------------------
+# ------------------------------------------------------------
 if (MSVC)
     message(STATUS "Enabling MSVC warnings")
-    target_compile_options(treegen_headers INTERFACE /W4)
-    if (TREEGEN_WARNINGS_AS_ERRORS)
-        target_compile_options(treegen_headers INTERFACE /WX)
-    endif()
+    target_compile_options(treegen PRIVATE
+        /W4
+        /permissive-
+        /Zc:__cplusplus
+        $<$<BOOL:${TREEGEN_WARNINGS_AS_ERRORS}>:/WX>
+    )
 else()
     message(STATUS "Enabling GCC/Clang warnings")
-    target_compile_options(treegen_headers INTERFACE -Wall -Wextra -Wpedantic)
-    if (TREEGEN_WARNINGS_AS_ERRORS)
-        target_compile_options(treegen_headers INTERFACE -Werror)
-    endif()
+    target_compile_options(treegen PRIVATE
+        -Wall -Wextra -Wpedantic
+        $<$<BOOL:${TREEGEN_WARNINGS_AS_ERRORS}>:-Werror>
+    )
 endif()
 
-# ----------------------------
-# Optimization / tuning
-# ----------------------------
+# Debug/non-Debug policy
+if (MSVC)
+    target_compile_options(treegen PRIVATE
+        $<$<NOT:$<CONFIG:Debug>>:/O2>
+    )
+else()
+    target_compile_options(treegen PRIVATE
+        $<$<CONFIG:Debug>:-Og>
+        $<$<CONFIG:Debug>:-g3>
+        $<$<NOT:$<CONFIG:Debug>>:-O3>
+        $<$<NOT:$<CONFIG:Debug>>:-DNDEBUG> # disable asserts in non-Debug builds
+    )
+endif()
+
+# Optional non-Debug CPU tuning (opt-in for portability)
 if (TREEGEN_ENABLE_NATIVE AND NOT MSVC)
-    message(STATUS "Enabling -march=native")
-    target_compile_options(treegen_headers INTERFACE -march=native)
+    target_compile_options(treegen PRIVATE
+        $<$<NOT:$<CONFIG:Debug>>:-march=native>
+    )
 endif()
 
-# ----------------------------
-# Threads
-# ----------------------------
-find_package(Threads REQUIRED)
-
-# ----------------------------
-# Sanitizers (intended for Debug)
-# ----------------------------
+# Debug sanitizers (Clang/GCC)
 if (TREEGEN_ENABLE_SANITIZERS AND NOT MSVC)
-    message(STATUS "Enabling sanitizers (address/undefined)")
-    target_compile_options(treegen_headers INTERFACE -fsanitize=address,undefined)
-    target_link_options(treegen_headers INTERFACE -fsanitize=address,undefined)
+    target_compile_options(treegen PRIVATE
+        $<$<CONFIG:Debug>:-fsanitize=address,undefined>
+        $<$<CONFIG:Debug>:-fno-omit-frame-pointer>
+    )
+    target_link_options(treegen PRIVATE
+        $<$<CONFIG:Debug>:-fsanitize=address,undefined>
+    )
 endif()
 
-# ----------------------------
-# LTO (link-time optimization)
-# ----------------------------
+# IPO/LTO for non-Debug builds
 if (TREEGEN_ENABLE_LTO)
     include(CheckIPOSupported)
-    check_ipo_supported(RESULT ipo_supported OUTPUT ipo_error)
-    if (ipo_supported)
-        message(STATUS "Enabling IPO/LTO")
-        set_property(TARGET treegen_headers PROPERTY INTERPROCEDURAL_OPTIMIZATION TRUE)
+    check_ipo_supported(RESULT treegen_ipo_ok OUTPUT treegen_ipo_err)
+    if (treegen_ipo_ok)
+        set_property(TARGET treegen PROPERTY
+            INTERPROCEDURAL_OPTIMIZATION $<$<NOT:$<CONFIG:Debug>>:TRUE>
+        )
+        message(STATUS "IPO/LTO enabled for non-Debug configurations")
     else()
-        message(WARNING "TREEGEN_ENABLE_LTO requested, but IPO/LTO not supported: ${ipo_error}")
+        message(WARNING "IPO/LTO requested but not supported: ${treegen_ipo_err}")
     endif()
 endif()
-
-# ----------------------------
-# Executable
-# ----------------------------
-add_executable(treegen
-    src/main.cpp
-)
-target_link_libraries(treegen PRIVATE treegen_headers Threads::Threads)
 
 # ----------------------------
 # Tests (via main --tests)

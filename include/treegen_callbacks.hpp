@@ -4,7 +4,7 @@
  * @brief Reusable callbacks for TreeGenerator enumeration.
  *
  * Callback contract:
- *   bool callback(std::span<const int> root_child_ids);
+ *   bool callback(std::span<const std::size_t> root_child_ids);
  *   Return false to stop enumeration early.
  */
 
@@ -28,20 +28,21 @@ namespace treegen::callbacks {
  */
 class ComputeCallback {
   public:
-    explicit ComputeCallback(std::atomic<std::uint64_t>& emitted) : emitted_(emitted){};
+    explicit ComputeCallback(std::atomic<std::size_t>& emitted) : emitted_(emitted){};
 
     /** @brief Callback body: return true.
      *
      * @param root_child_ids Identifiers of the root's children.
      * @return Always true (never early exit).
      */
-    auto operator()(std::span<const int> root_child_ids [[maybe_unused]]) -> bool {
+    [[nodiscard]] auto
+    operator()([[maybe_unused]] std::span<const std::size_t> root_child_ids) -> bool {
         emitted_.fetch_add(1, std::memory_order_relaxed);
         return true;
     }
 
   private:
-    std::atomic<std::uint64_t>& emitted_;
+    std::atomic<std::size_t>& emitted_;
 };
 
 /**
@@ -62,16 +63,15 @@ class FormatCallback {
      * @param root_child_ids Identifiers of the root's children.
      * @return Always true (never early exit).
      */
-    auto operator()(std::span<const int> root_child_ids) -> bool {
+    [[nodiscard]] auto operator()(std::span<const std::size_t> root_child_ids) -> bool {
 
         std::string rendered_text;
-        [[maybe_unused]]
         constexpr std::size_t reserved_size_ = 256;
         rendered_text.reserve(reserved_size_);
 
         switch (printer_mode_) {
         case PrinterMode::RootIds:
-            for (int root_identifier : root_child_ids) {
+            for (std::size_t root_identifier : root_child_ids) {
                 rendered_text.append(std::to_string(root_identifier));
                 rendered_text.push_back(' ');
             }
@@ -79,7 +79,7 @@ class FormatCallback {
 
         case PrinterMode::Parens:
             rendered_text.push_back('(');
-            for (int root_identifier : root_child_ids) {
+            for (std::size_t root_identifier : root_child_ids) {
                 render_subtree_parens(generator_, root_identifier, rendered_text);
             }
             rendered_text.push_back(')');
@@ -88,7 +88,7 @@ class FormatCallback {
         case PrinterMode::Ascii: {
             rendered_text.append("o\n");
             const std::string prefix;
-            for (std::size_t root_index = 0; root_index < root_child_ids.size(); ++root_index) {
+            for (std::size_t root_index = 0U; root_index < root_child_ids.size(); ++root_index) {
                 const bool last_child = (root_index + 1 == root_child_ids.size());
                 render_node_ascii(generator_, root_child_ids[root_index], rendered_text, prefix,
                                   last_child);
@@ -126,14 +126,14 @@ class PrintCallback {
      * @param root_child_ids Identifiers of the root's children.
      * @return Always true (never early exit).
      */
-    auto operator()(std::span<const int> root_child_ids) -> bool {
+    [[nodiscard]] auto operator()(std::span<const std::size_t> root_child_ids) -> bool {
         constexpr std::size_t reserved_size_ = 256;
 
         switch (printer_mode_) {
         case PrinterMode::RootIds: {
             std::string line;
             line.reserve(reserved_size_ / 2);
-            for (int root_identifier : root_child_ids) {
+            for (std::size_t root_identifier : root_child_ids) {
                 line.append(std::to_string(root_identifier));
                 line.push_back(' ');
             }
@@ -145,7 +145,7 @@ class PrintCallback {
             std::string line;
             line.reserve(reserved_size_);
             line.push_back('(');
-            for (int root_identifier : root_child_ids) {
+            for (std::size_t root_identifier : root_child_ids) {
                 render_subtree_parens(generator_, root_identifier, line);
             }
             line.push_back(')');
@@ -158,7 +158,7 @@ class PrintCallback {
             tree_text.reserve(reserved_size_);
             tree_text.append("o\n");
             const std::string prefix;
-            for (std::size_t root_index = 0; root_index < root_child_ids.size(); ++root_index) {
+            for (std::size_t root_index = 0U; root_index < root_child_ids.size(); ++root_index) {
                 const bool last_child = (root_index + 1 == root_child_ids.size());
                 render_node_ascii(generator_, root_child_ids[root_index], tree_text, prefix,
                                   last_child);

@@ -13,17 +13,25 @@
 #include "treegen.hpp"
 
 namespace treegen::parser {
-/** @brief Command line arguments. */
-struct args {
-    int node_count;
-    int max_leaf_count;
-    int thread_count = 1;
+
+/** @brief Command line arguments.
+ *  @details Parsed command line arguments.
+ */
+struct args_data {
+    std::size_t node_count;
+    std::size_t max_leaf_count;
+    std::size_t thread_count = 1;
     CallbackPolicy callback_policy = CallbackPolicy::Concurrent;
     PrinterMode printer_mode = PrinterMode::None;
 };
 
-/** @brief Check if flag is present in command line arguments. */
-inline auto has_flag(int argc, char** argv, std::string_view flag) -> bool {
+/** @brief Check if flag is present in command line arguments.
+ *  @param argc Number of command line arguments.
+ *  @param argv Command line arguments.
+ *  @param flag Name of flag to search for.
+ *  @return true if flag is present, false otherwise.
+ */
+[[nodiscard]] inline auto has_flag(int argc, char** argv, std::string_view flag) -> bool {
     for (int argument_index = 1; argument_index < argc; ++argument_index) {
         if (std::string_view(argv[argument_index]).starts_with(flag)) {
             return true;
@@ -32,9 +40,14 @@ inline auto has_flag(int argc, char** argv, std::string_view flag) -> bool {
     return false;
 }
 
-/** @brief Find value for flag in command line arguments. */
-inline auto find_flag_value(int argc, char** argv,
-                            std::string_view flag) -> std::optional<std::string_view> {
+/** @brief Find value for flag in command line arguments.
+ *  @param argc Number of command line arguments.
+ *  @param argv Command line arguments.
+ *  @param flag Name of flag to search for.
+ *  @return Value after delimiter, or std::nullopt if flag is not present.
+ */
+[[nodiscard]] inline auto
+find_flag_value(int argc, char** argv, std::string_view flag) -> std::optional<std::string_view> {
     constexpr std::array<char, 2> sep = {' ', '='};
     using std::ranges::find;
     for (int arg_i = 1; arg_i < argc; ++arg_i) {
@@ -56,17 +69,21 @@ inline auto find_flag_value(int argc, char** argv,
 
 /** @brief Parse value from string.
  * @tparam dataT Type of value to parse.
+ * @param flag_value String to parse.
+ * @param flag_name Name of flag for error messages.
  */
 template <typename dataT>
-dataT parse_value(std::string_view flag_value, std::string_view flag_name);
+[[nodiscard]] dataT parse_value(std::string_view flag_value, std::string_view flag_name);
 
-// Specialization for int
-template <> inline int parse_value<int>(std::string_view flag_value, std::string_view flag_name) {
+// Specialization for std::size_t
+template <>
+[[nodiscard]] inline auto parse_value<std::size_t>(std::string_view flag_value,
+                                                   std::string_view flag_name) -> std::size_t {
     try {
-        std::size_t parsed_length = 0;
-        const int value = std::stoi(std::string(flag_value), &parsed_length);
+        std::size_t parsed_length = 0U;
+        const std::size_t value = std::stoull(std::string(flag_value), &parsed_length);
         if (parsed_length != flag_value.size()) {
-            throw std::runtime_error("Trailing characters");
+            throw std::runtime_error("Trailing characters in " + std::string(flag_name));
         }
         return value;
     } catch (const std::exception& exception) {
@@ -77,8 +94,9 @@ template <> inline int parse_value<int>(std::string_view flag_value, std::string
 
 // Specialization for CallbackPolicy
 template <>
-inline CallbackPolicy parse_value<CallbackPolicy>(std::string_view flag_value,
-                                                  std::string_view flag_name) {
+[[nodiscard]] inline auto
+parse_value<CallbackPolicy>(std::string_view flag_value,
+                            std::string_view flag_name) -> CallbackPolicy {
     if (flag_value == "concurrent") {
         return CallbackPolicy::Concurrent;
     }
@@ -91,8 +109,8 @@ inline CallbackPolicy parse_value<CallbackPolicy>(std::string_view flag_value,
 
 // Specialization for PrinterMode
 template <>
-inline PrinterMode parse_value<PrinterMode>(std::string_view flag_value,
-                                            std::string_view flag_name) {
+[[nodiscard]] inline auto parse_value<PrinterMode>(std::string_view flag_value,
+                                                   std::string_view flag_name) -> PrinterMode {
     if (flag_value == "rootids") {
         return PrinterMode::RootIds;
     }
@@ -111,15 +129,23 @@ inline PrinterMode parse_value<PrinterMode>(std::string_view flag_value,
 
 inline auto print_usage(std::string_view executable_name) -> void {
     std::cerr << "Usage:\n";
-    std::cerr << "  " << executable_name << " --NodeCount=<int> --MaxLeaves=<int> [--threads=<int>]"
+    std::cerr << "  " << executable_name
+              << " --NodeCount=<std::size_t> --MaxLeaves=<std::size_t> [--threads=<std::size_t>]"
               << " [--bench=print|format|compute]" << " [--policy=concurrent|serialized]"
               << " [--printer=rootids|parens|ascii|none]" << " [--tests]" << " [--examples]\n";
 }
 
-/** @brief Get optional argument from command line arguments. */
+/** @brief Get optional argument from command line arguments.
+ *  @tparam DataT Type of value to parse.
+ *  @param argc Number of command line arguments.
+ *  @param argv Command line arguments.
+ *  @param flag Name of flag to search for.
+ *  @param flag_name Name of flag for error messages.
+ *  @return Parsed value, or std::nullopt if flag is not present.
+ */
 template <typename DataT>
-auto get_argument_optional(int argc, char** argv, std::string_view flag,
-                           std::string_view flag_name) -> std::optional<DataT> {
+[[nodiscard]] auto get_argument_optional(int argc, char** argv, std::string_view flag,
+                                         std::string_view flag_name) -> std::optional<DataT> {
     auto flag_value = find_flag_value(argc, argv, flag);
     if (flag_value) {
         return parse_value<DataT>(flag_value.value(), flag_name);
@@ -127,10 +153,17 @@ auto get_argument_optional(int argc, char** argv, std::string_view flag,
     return std::nullopt;
 }
 
-/** @brief Get required argument from command line arguments. */
+/** @brief Get required argument from command line arguments.
+ *  @tparam DataT Type of value to parse.
+ *  @param argc Number of command line arguments.
+ *  @param argv Command line arguments.
+ *  @param flag Name of flag to search for.
+ *  @param flag_name Name of flag for error messages.
+ *  @return Parsed value.
+ */
 template <typename DataT>
-auto get_argument_required(int argc, char** argv, std::string_view flag,
-                           std::string_view flag_name) -> DataT {
+[[nodiscard]] auto get_argument_required(int argc, char** argv, std::string_view flag,
+                                         std::string_view flag_name) -> DataT {
     auto flag_value = find_flag_value(argc, argv, flag);
     if (flag_value) {
         return parse_value<DataT>(flag_value.value(), flag_name);
@@ -138,8 +171,12 @@ auto get_argument_required(int argc, char** argv, std::string_view flag,
     throw std::runtime_error("Missing required argument: " + std::string(flag_name));
 }
 
-/** @brief Parse command line arguments. */
-inline auto parse_arguments(int argc, char** argv) -> args {
+/** @brief Parse command line arguments.
+ *  @param argc Number of command line arguments.
+ *  @param argv Command line arguments.
+ *  @return Parsed command line arguments.
+ */
+[[nodiscard]] inline auto parse_arguments(int argc, char** argv) -> args_data {
     // Parse command line arguments.
 
     if (argc < 3) {
@@ -157,22 +194,23 @@ inline auto parse_arguments(int argc, char** argv) -> args {
         std::cerr << "Missing required arguments\n";
         std::cerr << "----------------------------------------\n";
         print_usage(argv[0]);
-        throw std::runtime_error("Missing --NodeCount=<int> argument");
+        throw std::runtime_error("Missing --NodeCount=<std::size_t> argument");
     }
     if (!has_flag(argc, argv, "--MaxLeaves")) {
         std::cerr << "Missing required arguments\n";
         std::cerr << "----------------------------------------\n";
         print_usage(argv[0]);
-        throw std::runtime_error("Missing --MaxLeaves=<int> argument");
+        throw std::runtime_error("Missing --MaxLeaves=<std::size_t> argument");
     }
-    args parsed_args;
-    parsed_args.node_count = get_argument_required<int>(argc, argv, "--NodeCount", "Node Count");
+    args_data parsed_args;
+    parsed_args.node_count =
+        get_argument_required<std::size_t>(argc, argv, "--NodeCount", "Node Count");
     parsed_args.max_leaf_count =
-        get_argument_required<int>(argc, argv, "--MaxLeaves", "Max Leaves");
+        get_argument_required<std::size_t>(argc, argv, "--MaxLeaves", "Max Leaves");
 
     // Check for optional arguments.
     parsed_args.thread_count =
-        get_argument_optional<int>(argc, argv, "--threads", "threads").value_or(1);
+        get_argument_optional<std::size_t>(argc, argv, "--threads", "threads").value_or(1U);
     parsed_args.callback_policy =
         get_argument_optional<CallbackPolicy>(argc, argv, "--policy", "policy")
             .value_or(CallbackPolicy::Concurrent);
