@@ -158,7 +158,7 @@ Enumeration is implemented as an **explicit stack‑based DFS**, avoiding recurs
 User code interacts with TreeGen via callbacks:
 
 ```cpp
-bool callback(int tree_id);
+bool callback(std::size_t tree_id);
 ```
 
 * Return `true` → continue enumeration
@@ -397,12 +397,12 @@ to `make build` (or any target that depends on `build`).
 
 Required flags:
 
-- `--NodeCount=<int>`: number of nodes `N` (must be ≥ 1)
-- `--MaxLeaves=<int>`: maximum leaves `M` (must be ≥ 0)
+- `--NodeCount=<std::size_t>`: number of nodes `N` (must be ≥ 1)
+- `--MaxLeaves=<std::size_t>`: maximum leaves `M` (must be ≥ 0)
 
 Optional flags:
 
-- `--threads=<int>`: number of CPU threads for enumeration (default `1`)
+- `--threads=<std::size_t>`: number of CPU threads for enumeration (default `1`)
 - `--policy=concurrent|serialized`: callback invocation policy (default `concurrent`)
 - `--printer=rootids|parens|ascii|none`: built-in rendering mode (default `none`)
 - `--tests`: run unit tests and exit
