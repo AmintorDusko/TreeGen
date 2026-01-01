@@ -44,9 +44,10 @@ inline auto to_string(PrinterMode printer_mode) -> std::string_view {
  * @param out The string to append the rendered tree to.
  */
 template <class TreeGenerator>
-static inline void render_subtree_parens(const TreeGenerator& gen, int node_id, std::string& out) {
+static inline void render_subtree_parens(const TreeGenerator& gen, std::size_t node_id,
+                                         std::string& out) {
     out.push_back('(');
-    for (int child : gen.children_of(node_id)) {
+    for (std::size_t child : gen.children_of(node_id)) {
         render_subtree_parens(gen, child, out);
     }
     out.push_back(')');
@@ -61,8 +62,8 @@ static inline void render_subtree_parens(const TreeGenerator& gen, int node_id, 
  * @param last Whether this is the last child of the parent.
  */
 template <class TreeGenerator>
-static inline void render_node_ascii(const TreeGenerator& gen, int node_id, std::string& out,
-                                     const std::string& prefix, bool last) {
+static inline void render_node_ascii(const TreeGenerator& gen, std::size_t node_id,
+                                     std::string& out, const std::string& prefix, bool last) {
     out += prefix;
     out += (last ? "└─ " : "├─ ");
     out += "o\n";
@@ -73,7 +74,7 @@ static inline void render_node_ascii(const TreeGenerator& gen, int node_id, std:
     }
 
     const std::string next_prefix = prefix + (last ? "   " : "│  ");
-    for (std::size_t i = 0; i < children.size(); ++i) {
+    for (std::size_t i = 0U; i < children.size(); ++i) {
         render_node_ascii(gen, children[i], out, next_prefix, i + 1 == children.size());
     }
 }
